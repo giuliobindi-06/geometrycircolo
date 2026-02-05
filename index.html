@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Castelmuzio Dash - Impossible Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Arial', sans-serif; }
+        canvas { display: block; background: linear-gradient(to bottom, #1a1a2e, #16213e); }
+        
+        #ui {
+            position: absolute; top: 20px; left: 20px; color: #fff;
+            pointer-events: none; text-shadow: 2px 2px #000;
+        }
+        
+        .menu {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            text-align: center; color: #f1c40f; z-index: 10;
+        }
+
+        h1 { font-size: 3rem; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 5px; }
+        p { color: white; margin-bottom: 20px; }
+        
+        .btn {
+            background: #f1c40f; color: #000; border: none; padding: 15px 40px;
+            font-size: 1.5rem; font-weight: bold; cursor: pointer; border-radius: 5px;
+        }
+
+        #level-info { font-size: 1.2rem; color: #e74c3c; font-weight: bold; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <div id="level-info">LIVELLO: 1 - Il Riscaldamento di Mea</div>
+        <div>Monete: <span id="coin-count">0</span></div>
+    </div>
+
+    <div id="start-menu" class="menu">
+        <h1>CASTELMUZIO DASH</h1>
+        <p>Salta i chiodi petroiani. Arriva alla fine per essere un Glande.</p>
+        <button class="btn" onclick="startGame()">SALTA!</button>
+    </div>
+
+    <div id="win-menu" class="menu hidden">
+        <h1 style="color: #2ecc71;">SEI UN GLANDE SUPREMO!</h1>
+        <p>Hai sconfitto Petroio e completato l'impossibile.</p>
+        <button class="btn" onclick="location.reload()">RICOMINCIA</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+// --- CONFIGURAZIONE GIOCO ---
+const GRAVITY = 0.8;
+const JUMP_FORCE = -12;
+const GROUND_Y = canvas.height * 0.7;
+
+let score = 0;
+let coins = 0;
+let gameActive = false;
+let currentLevel = 0;
+
+const levels = [
+    { name: "1 - Il Riscaldamento di Mea", speed: 6, color: "#3498db", map: "  ^  ^  o  ^  ^   o  ^^  ^  " },
+    { name: "2 - L'Architetto Jack", speed: 9, color: "#e67e22", map: "  ^ ^^  o  ^^^  o  ^ ^ ^  o  ^^ ^^  " },
+    { name: "3 - INFERNO PETROIANO", speed: 13, color: "#c0392b", map: " ^^^ o ^^^ o ^^^ ^^^ o ^ ^ ^ ^ o ^^^^ ^^^^ o ^" }
+];
+
+const player = {
+    x: 100,
+    y: GROUND_Y - 40,
+    w: 40,
+    h: 40,
+    dy: 0,
+    jump: false,
+    rotation: 0,
+    grounded: false
+};
+
+let obstacles = [];
+let pickups = [];
+
+function initLevel(lvlIdx) {
+    obstacles = [];
+    pickups = [];
+    const lvl = levels[lvlIdx];
+    document.getElementById('level-info').innerText = `LIVELLO: ${lvl.name}`;
+    
+    let mapStr = lvl.map;
+    for(let i = 0; i < mapStr.length; i++) {
+        let xPos = 600 + (i * 250);
+        if(mapStr[i] === '^') {
+            obstacles.push({x: xPos, y: GROUND_Y, w: 40, h: 40});
+        } else if(mapStr[i] === 'o') {
+            pickups.push({x: xPos, y: GROUND_Y - 80, w: 20, h: 20, collected: false});
+        }
+    }
+}
+
+function startGame() {
+    document.getElementById('start-menu').classList.add('hidden');
+    gameActive = true;
+    currentLevel = 0;
+    coins = 0;
+    initLevel(currentLevel);
+    requestAnimationFrame(update);
+}
+
+// Input
+window.addEventListener('keydown', (e) => { if(e.code === 'Space') doJump(); });
+window.addEventListener('mousedown', doJump);
+
+function doJump() {
+    if(player.grounded && gameActive) {
+        player.dy = JUMP_FORCE;
+        player.grounded = false;
+    }
+}
+
+function update() {
+    if(!gameActive) return;
+
+    // Fisica Player
+    player.dy += GRAVITY;
+    player.y += player.dy;
+
+    if(player.y + player.h >= GROUND_Y) {
+        player.y = GROUND_Y - player.h;
+        player.dy = 0;
+        player.grounded = true;
+        // Allinea rotazione al suolo (multipli di 90)
+        player.rotation = Math.round(player.rotation / 90) * 90;
+    } else {
+        player.rotation += 5; // Ruota in aria
+    }
+
+    // Muovi Ostacoli
+    const speed = levels[currentLevel].speed;
+    obstacles.forEach(obs => obs.x -= speed);
+    pickups.forEach(p => p.x -= speed);
+
+    // Collisioni Ostacoli
+    obstacles.forEach(obs => {
+        if(player.x < obs.x + obs.w && player.x + player.w > obs.x &&
+           player.y < obs.y + obs.h && player.y + player.h > obs.y) {
+            gameOver();
+        }
+    });
+
+    // Collisioni Monete
+    pickups.forEach(p => {
+        if(!p.collected && player.x < p.x + p.w && player.x + player.w > p.x &&
+           player.y < p.y + p.h && player.y + player.h > p.y) {
+            p.collected = true;
+            coins++;
+            document.getElementById('coin-count').innerText = coins;
+        }
+    });
+
+    // Controllo fine livello
+    const lastObs = obstacles[obstacles.length - 1];
+    if(lastObs.x < -100) {
+        nextLevel();
+    }
+
+    draw();
+    requestAnimationFrame(update);
+}
+
+function nextLevel() {
+    currentLevel++;
+    if(currentLevel < levels.length) {
+        initLevel(currentLevel);
+    } else {
+        gameActive = false;
+        document.getElementById('win-menu').classList.remove('hidden');
+    }
+}
+
+function gameOver() {
+    // Effetto flash
+    ctx.fillStyle = "white";
+    ctx.fillRect(0,0, canvas.width, canvas.height);
+    
+    // Reset veloce
+    player.y = GROUND_Y - player.h;
+    player.dy = 0;
+    initLevel(currentLevel);
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Disegna Pavimento
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y);
+    ctx.lineTo(canvas.width, GROUND_Y);
+    ctx.stroke();
+
+    // Disegna Player
+    ctx.save();
+    ctx.translate(player.x + player.w/2, player.y + player.h/2);
+    ctx.rotate(player.rotation * Math.PI / 180);
+    ctx.fillStyle = levels[currentLevel].color;
+    ctx.fillRect(-player.w/2, -player.h/2, player.w, player.h);
+    ctx.strokeStyle = "white";
+    ctx.strokeRect(-player.w/2, -player.h/2, player.w, player.h);
+    ctx.restore();
+
+    // Disegna Ostacoli (Spine)
+    ctx.fillStyle = "#e74c3c";
+    obstacles.forEach(obs => {
+        ctx.beginPath();
+        ctx.moveTo(obs.x, obs.y);
+        ctx.lineTo(obs.x + obs.w/2, obs.y - obs.h);
+        ctx.lineTo(obs.x + obs.w, obs.y);
+        ctx.closePath();
+        ctx.fill();
+    });
+
+    // Disegna Monete (Negroni)
+    ctx.fillStyle = "#f1c40f";
+    pickups.forEach(p => {
+        if(!p.collected) {
+            ctx.beginPath();
+            ctx.arc(p.x + p.w/2, p.y + p.h/2, 10, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    });
+}
+
+// Ridimensionamento finestra
+window.onresize = () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+};
+</script>
+</body>
+</html>
